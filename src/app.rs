@@ -460,7 +460,7 @@ impl Shell {
             win.add_tick_callback(move |window, _| {
                 let w = window.width();
                 if w > 0 {
-                    let now = w >= 760;
+                    let now = w >= WIDE;
                     if wide.replace(Some(now)).is_some_and(|before| before != now) {
                         if let Some(sh) = sh.upgrade() {
                             for win in sh.wins.borrow().iter() {
@@ -1293,7 +1293,7 @@ impl Win {
         self.refresh_toc();
         self.toc_btn.set_sensitive(true);
         // Contents are open by default (unless the window is too narrow for them).
-        self.toc_btn.set_active(self.window.width() >= 760 || self.window.width() == 0);
+        self.toc_btn.set_active(self.window.width() >= WIDE || self.window.width() == 0);
         let cur = self.doc.borrow().as_ref().map(|d| d.current);
         if let Some(p) = cur {
             self.follow_toc(p);
