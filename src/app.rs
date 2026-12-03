@@ -40,6 +40,9 @@ textview.ctp > text > selection { background-color: #45475a; color: #cdd6f4; }
 .toc row label.l2 { color: #a6adc8; font-size: 1.0em; }
 .toc row label.l3 { color: #9399b2; font-size: 0.96em; }
 .toc-pane { background-color: #181825; box-shadow: 1px 0 0 #313244; }
+.toc-handle { background: transparent; }
+.toc-handle:hover { background-color: #45475a; }
+.marks row { padding: 1px 6px; }
 .toc row:selected { background-color: #313244; box-shadow: inset 3px 0 0 #cba6f7; }
 .toc row:selected label { color: #cba6f7; font-weight: 650; }
 .toc row button.arrow { min-width: 18px; min-height: 18px; padding: 0; margin: 0; color: #7f849c; }
@@ -238,7 +241,6 @@ struct Shell {
     wins: RefCell<Vec<Rc<Win>>>,
     settings: Rc<RefCell<Settings>>,
     font_css: gtk::CssProvider,
-    font_dd: gtk::DropDown,
     toc_slot: gtk::Box,
 }
 
@@ -247,7 +249,10 @@ struct Win {
     window: adw::ApplicationWindow,
     tab: RefCell<Option<adw::TabPage>>,
     title: adw::WindowTitle,
-    split: gtk::Paned,
+    split: gtk::Box,
+    side: gtk::Box,
+    marks_list: gtk::ListBox,
+    marks_add: gtk::Button,
     toc_btn: gtk::ToggleButton,
     toc: gtk::ListBox,
     toc_scroll: gtk::ScrolledWindow,
@@ -292,8 +297,6 @@ pub fn run() -> i32 {
         app.set_accels_for_action("win.close-tab", &["<Ctrl>w"]);
         app.set_accels_for_action("win.bookmark", &["<Ctrl>d"]);
         app.set_accels_for_action("win.about", &["F1"]);
-        app.set_accels_for_action("win.bookmarks", &["<Ctrl>b"]);
-        app.set_accels_for_action("win.next-font", &["<Ctrl><Shift>f"]);
         app.set_accels_for_action("win.next-tab", &["<Ctrl>Tab", "<Ctrl>Page_Down"]);
         app.set_accels_for_action("win.prev-tab", &["<Ctrl><Shift>Tab", "<Ctrl>Page_Up"]);
         app.set_accels_for_action("app.quit", &["<Ctrl>q"]);
@@ -345,12 +348,6 @@ impl Shell {
         header.pack_start(&toc_slot);
         let open_btn = gtk::Button::builder().icon_name("document-open-symbolic").tooltip_text("Open a PDF (Ctrl+O)").action_name("win.open").build();
         header.pack_start(&open_btn);
-        let marks = gtk::MenuButton::builder().icon_name("user-bookmarks-symbolic").tooltip_text("Bookmarks (Ctrl+B) · Ctrl+D bookmarks this page").build();
-        header.pack_start(&marks);
-
-        let font_dd = gtk::DropDown::from_strings(&FONTS.map(|f| f.0));
-        font_dd.set_tooltip_text(Some("Font (Ctrl+Shift+F for the next one)"));
-        font_dd.set_selected(settings.borrow().font.min(FONTS.len() - 1) as u32);
         let size_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         size_box.add_css_class("linked");
         let smaller = gtk::Button::builder().label("A−").tooltip_text("Smaller text (Ctrl+−)").action_name("win.smaller").build();
@@ -358,12 +355,10 @@ impl Shell {
         size_box.append(&smaller);
         size_box.append(&bigger);
         let menu = gio::Menu::new();
-        menu.append(Some("Next font"), Some("win.next-font"));
         menu.append(Some("About Mocha Reader"), Some("win.about"));
         let menu_btn = gtk::MenuButton::builder().icon_name("open-menu-symbolic").menu_model(&menu).tooltip_text("Main menu").primary(true).build();
         header.pack_end(&menu_btn);
         header.pack_end(&size_box);
-        header.pack_end(&font_dd);
 
         let tabs = adw::TabView::new();
         let bar = adw::TabBar::builder().view(&tabs).autohide(true).build();
@@ -378,11 +373,11 @@ impl Shell {
         let font_css = gtk::CssProvider::new();
         gtk::style_context_add_provider_for_display(&WidgetExt::display(&window), &font_css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
 
-        let sh = Rc::new(Shell { window, header, tabs, wins: RefCell::new(vec![]), settings, font_css, font_dd, toc_slot });
+        let sh = Rc::new(Shell { window, header, tabs, wins: RefCell::new(vec![]), settings, font_css, toc_slot });
         unsafe {
             sh.window.set_data("ctp-shell", sh.clone());
         }
-        sh.connect(&marks);
+        sh.connect();
         sh
     }
 
@@ -457,7 +452,7 @@ impl Shell {
         });
     }
 
-    fn connect(self: &Rc<Self>, marks: &gtk::MenuButton) {
+    fn connect(self: &Rc<Self>) {
         let win = &self.window;
         let action = |name: &str, f: Box<dyn Fn(&Rc<Shell>)>| {
             let a = gio::SimpleAction::new(name, None);
@@ -500,28 +495,11 @@ impl Shell {
                 }
             }
         }));
-        let m = marks.clone();
-        action("bookmarks", Box::new(move |_| m.popup()));
-        action("next-font", Box::new(|sh| {
-            let n = FONTS.len() as u32;
-            sh.font_dd.set_selected((sh.font_dd.selected() + 1) % n);
-        }));
         action("bookmark", Box::new(|sh| {
             if let Some(w) = sh.current() {
                 w.toggle_bookmark();
             }
         }));
-
-        let sh = Rc::downgrade(self);
-        marks.set_create_popup_func(move |b| {
-            let Some(sh) = sh.upgrade() else { return };
-            let pop = gtk::Popover::new();
-            match sh.current() {
-                Some(w) => pop.set_child(Some(&w.bookmark_list(&pop))),
-                None => pop.set_child(Some(&gtk::Label::new(Some("Open a PDF first")))),
-            }
-            b.set_popover(Some(&pop));
-        });
 
         let sh = Rc::downgrade(self);
         self.tabs.connect_selected_page_notify(move |_| {
@@ -545,15 +523,6 @@ impl Shell {
                 }
             }
             glib::Propagation::Stop
-        });
-
-        let sh = Rc::downgrade(self);
-        self.font_dd.connect_selected_notify(move |dd| {
-            if let Some(sh) = sh.upgrade() {
-                sh.settings.borrow_mut().font = dd.selected() as usize;
-                sh.settings.borrow().save();
-                sh.restyle();
-            }
         });
 
         // Open PDFs dropped on the window.
@@ -638,23 +607,68 @@ impl Win {
         let toc = gtk::ListBox::new();
         toc.add_css_class("navigation-sidebar");
         toc.add_css_class("toc");
-        let toc_scroll = gtk::ScrolledWindow::builder().child(&toc).hscrollbar_policy(gtk::PolicyType::Never).build();
-        toc_scroll.add_css_class("toc-pane");
-        // The contents sit at the side of the page.
-        // (a draggable divider: the contents can be made wider or narrower)
-        toc_scroll.set_visible(false);
-        toc_scroll.set_size_request(180, -1);
-        let split = gtk::Paned::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .start_child(&toc_scroll)
-            .end_child(&stack)
-            .resize_start_child(false)
-            .resize_end_child(true)
-            .shrink_start_child(false)
-            .shrink_end_child(false)
-            .wide_handle(true)
-            .build();
-        split.set_position(settings.borrow().toc_width);
+        let toc_scroll = gtk::ScrolledWindow::builder().child(&toc).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build();
+        // Bookmarks sit above the contents.
+        let marks_list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
+        marks_list.add_css_class("navigation-sidebar");
+        marks_list.add_css_class("toc");
+        marks_list.add_css_class("marks");
+        let none = gtk::Label::builder().label("No bookmarks yet (Ctrl+D)").xalign(0.0).margin_start(12).margin_top(2).margin_bottom(6).build();
+        none.add_css_class("dim-label");
+        marks_list.set_placeholder(Some(&none));
+        let marks_add = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text("Bookmark this page (Ctrl+D)").css_classes(["flat", "circular"]).build();
+        let marks_head = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        marks_head.set_margin_start(12);
+        marks_head.set_margin_end(4);
+        let marks_title = gtk::Label::builder().label("Bookmarks").xalign(0.0).hexpand(true).build();
+        marks_title.add_css_class("heading");
+        marks_head.append(&marks_title);
+        marks_head.append(&marks_add);
+        let contents_title = gtk::Label::builder().label("Contents").xalign(0.0).margin_start(12).margin_top(8).margin_bottom(2).build();
+        contents_title.add_css_class("heading");
+        // The contents sit at the side of the page, with a handle to make them wider or narrower.
+        let side = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        side.add_css_class("toc-pane");
+        side.append(&marks_head);
+        side.append(&marks_list);
+        side.append(&contents_title);
+        side.append(&toc_scroll);
+        side.set_size_request(settings.borrow().toc_width, -1);
+        side.set_visible(false);
+        let handle = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        handle.set_width_request(8);
+        handle.add_css_class("toc-handle");
+        handle.set_cursor_from_name(Some("col-resize"));
+        handle.set_visible(false);
+        side.bind_property("visible", &handle, "visible").sync_create().build();
+        stack.set_hexpand(true);
+        let split = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        split.append(&side);
+        split.append(&handle);
+        split.append(&stack);
+        // Dragging the handle: the pointer's x in the split is the new width.
+        let dragging = Rc::new(Cell::new(false));
+        let press = gtk::GestureClick::new();
+        let d = dragging.clone();
+        press.connect_pressed(move |_, _, _, _| d.set(true));
+        let d = dragging.clone();
+        press.connect_released(move |_, _, _, _| d.set(false));
+        press.connect_stopped({
+            let d = dragging.clone();
+            move |_| d.set(false)
+        });
+        handle.add_controller(press);
+        let motion = gtk::EventControllerMotion::new();
+        motion.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let (sd, st, ss) = (side.clone(), settings.clone(), dragging.clone());
+        motion.connect_motion(move |_, x, _| {
+            if ss.get() {
+                let w = (x as i32 - 4).clamp(180, 640);
+                sd.set_size_request(w, -1);
+                st.borrow_mut().toc_width = w;
+            }
+        });
+        split.add_controller(motion);
 
         let font_css = shell.font_css.clone();
 
@@ -663,6 +677,9 @@ impl Win {
             tab: RefCell::new(None),
             title,
             split,
+            side,
+            marks_list,
+            marks_add,
             toc_btn,
             toc,
             toc_scroll,
@@ -731,7 +748,7 @@ impl Win {
     fn apply_size(&self) {
         let (font, size) = {
             let s = self.settings.borrow();
-            (FONTS[s.font.min(FONTS.len() - 1)].1, s.size)
+            (FONTS[0].1, s.size)
         };
         self.font_css.load_from_string(&format!("textview.ctp {{ font-family: {font}; font-size: {size}px; }}"));
         let px = |em: f64| (em * size).round() as i32;
@@ -819,23 +836,18 @@ impl Win {
     }
 
     fn connect(self: &Rc<Self>) {
-        self.toc_btn.bind_property("active", &self.toc_scroll, "visible").bidirectional().build();
+        self.toc_btn.bind_property("active", &self.side, "visible").bidirectional().build();
         let w = Rc::downgrade(self);
-        self.toc_scroll.connect_visible_notify(move |sc| {
+        self.marks_add.connect_clicked(move |_| {
             if let Some(w) = w.upgrade() {
-                if sc.is_visible() {
-                    w.split.set_position(w.settings.borrow().toc_width);
-                }
+                w.toggle_bookmark();
             }
         });
         let w = Rc::downgrade(self);
-        self.split.connect_position_notify(move |sp| {
-            if let Some(w) = w.upgrade() {
-                if w.toc_scroll.is_visible() && sp.position() > 0 {
-                    w.settings.borrow_mut().toc_width = sp.position();
-                }
-                w.schedule_margins();
-            }
+        self.marks_list.connect_row_activated(move |_, row| {
+            let Some(w) = w.upgrade() else { return };
+            let (page, label): (i32, String) = unsafe { (row.data::<i32>("page").map_or(1, |p| *p.as_ref()), row.data::<String>("label").map_or(String::new(), |t| t.as_ref().clone())) };
+            w.go_to(page, if label.is_empty() { None } else { Some(&label) });
         });
         let w = Rc::downgrade(self);
         self.scroller.hadjustment().connect_page_size_notify(move |_| {
@@ -1085,6 +1097,8 @@ impl Win {
             fig_tx,
         });
 
+        self.refresh_bookmarks();
+
         // Debugging aid: MOCHA_SNAP=out.png [MOCHA_SNAP_DY=pixels] saves the view a few seconds in.
         if let Some(out) = std::env::var_os("MOCHA_SNAP") {
             let w = Rc::downgrade(self);
@@ -1280,7 +1294,7 @@ impl Win {
             .unwrap_or_default()
     }
 
-    fn toggle_bookmark(&self) {
+    fn toggle_bookmark(self: &Rc<Self>) {
         let Some((path, page)) = self.doc.borrow().as_ref().map(|d| (d.path.clone(), d.current)) else { return };
         let mut marks = load_bookmarks(&path);
         if let Some(i) = marks.iter().position(|m| m.page == page) {
@@ -1290,53 +1304,39 @@ impl Win {
             marks.sort_by_key(|m| m.page);
         }
         save_bookmarks(&path, marks);
+        self.refresh_bookmarks();
     }
 
-    /// The contents of the bookmarks popover: this page, then the saved ones.
-    fn bookmark_list(self: &Rc<Self>, pop: &gtk::Popover) -> gtk::Box {
-        let root = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        root.set_width_request(300);
-        let Some((path, cur)) = self.doc.borrow().as_ref().map(|d| (d.path.clone(), d.current)) else { return root };
-        let marks = load_bookmarks(&path);
-        let here = marks.iter().any(|m| m.page == cur);
-        let add = gtk::Button::with_label(&if here { format!("Remove bookmark from page {cur}") } else { format!("Bookmark page {cur}") });
-        let (w, p) = (Rc::downgrade(self), pop.clone());
-        add.connect_clicked(move |_| {
-            if let Some(w) = w.upgrade() {
-                w.toggle_bookmark();
-            }
-            p.popdown();
-        });
-        root.append(&add);
-        if !marks.is_empty() {
-            root.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    /// The bookmarks list in the sidebar, from the saved ones.
+    fn refresh_bookmarks(self: &Rc<Self>) {
+        while let Some(r) = self.marks_list.row_at_index(0) {
+            self.marks_list.remove(&r);
         }
-        for m in marks {
+        let Some(path) = self.doc.borrow().as_ref().map(|d| d.path.clone()) else { return };
+        for m in load_bookmarks(&path) {
             let line = gtk::Box::new(gtk::Orientation::Horizontal, 2);
             let text = if m.label.is_empty() { format!("Page {}", m.page) } else { format!("{} · p. {}", m.label, m.page) };
-            let go = gtk::Button::builder().css_classes(["flat"]).hexpand(true).build();
-            let l = gtk::Label::builder().label(&text).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
-            go.set_child(Some(&l));
-            let (w, p, page, label) = (Rc::downgrade(self), pop.clone(), m.page, m.label.clone());
-            go.connect_clicked(move |_| {
-                if let Some(w) = w.upgrade() {
-                    w.go_to(page, if label.is_empty() { None } else { Some(&label) });
-                }
-                p.popdown();
-            });
-            let del = gtk::Button::builder().icon_name("window-close-symbolic").css_classes(["flat", "circular"]).tooltip_text("Remove").build();
-            let (path, page, p) = (path.clone(), m.page, pop.clone());
+            let l = gtk::Label::builder().label(&text).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).tooltip_text(&text).build();
+            l.add_css_class("l1");
+            let del = gtk::Button::builder().icon_name("window-close-symbolic").css_classes(["flat", "circular"]).tooltip_text("Remove bookmark").valign(gtk::Align::Center).build();
+            let (w, path, page) = (Rc::downgrade(self), path.clone(), m.page);
             del.connect_clicked(move |_| {
                 let mut all = load_bookmarks(&path);
                 all.retain(|b| b.page != page);
                 save_bookmarks(&path, all);
-                p.popdown();
+                if let Some(w) = w.upgrade() {
+                    w.refresh_bookmarks();
+                }
             });
-            line.append(&go);
+            line.append(&l);
             line.append(&del);
-            root.append(&line);
+            let row = gtk::ListBoxRow::builder().child(&line).build();
+            unsafe {
+                row.set_data("page", m.page);
+                row.set_data("label", m.label.clone());
+            }
+            self.marks_list.append(&row);
         }
-        root
     }
 
     /// A row is shown when all its ancestors are expanded.
@@ -1385,7 +1385,7 @@ impl Win {
         let w = Rc::downgrade(self);
         glib::idle_add_local_once(move || {
             let Some(w) = w.upgrade() else { return };
-            if !w.toc_scroll.is_visible() {
+            if !w.side.is_visible() {
                 return;
             }
             let Some(b) = target.compute_bounds(&w.toc) else { return };

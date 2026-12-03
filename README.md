@@ -13,4 +13,4 @@ mocha-reader --version
 ```
 
 Shortcuts: Ctrl+O open, Ctrl+T new tab, Ctrl+W close tab, Ctrl+Tab next tab, F9 contents,
-Ctrl+D bookmark, Ctrl+B bookmarks, Ctrl+± text size, Ctrl+Shift+F next font, F1 about.
+Ctrl+D bookmark this page (listed in the sidebar), Ctrl+± text size, F1 about.

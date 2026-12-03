@@ -48,6 +48,8 @@ const installCss = (font, size) => {
         .ctp-toc label.l0 { font-weight: 650; font-size: 1.12em; color: #b4befe; }
         .ctp-toc label.l1 { font-size: 1.04em; }
         .ctp-toc label.l2 { font-size: 0.98em; color: #bac2de; }
+        .ctp-handle { background: transparent; }
+        .ctp-handle:hover { background-color: #45475a; }
         .ctp-bar { background-color: #181825; color: #cdd6f4; }
         .ctp-side { background-color: #181825; }
         textview.ctp-preview > text > selection { background-color: #45475a; color: #cdd6f4; }
@@ -113,30 +115,61 @@ export const Klass = class MochaPdfRenderer extends Adw.Bin {
         this._toc.add_css_class('navigation-sidebar');
         this._toc.connect('row-activated', (_l, row) => this._goTo(row._page));
         this._tocRows = [];
-        const side = new Gtk.ScrolledWindow({child: this._toc, hscrollbar_policy: Gtk.PolicyType.NEVER});
+        const tocScroll = new Gtk.ScrolledWindow({child: this._toc, hscrollbar_policy: Gtk.PolicyType.NEVER, vexpand: true});
+        // Bookmarks sit above the contents.
+        this._marks = new Gtk.ListBox({selection_mode: Gtk.SelectionMode.NONE});
+        this._marks.add_css_class('ctp-toc');
+        this._marks.add_css_class('navigation-sidebar');
+        this._marks.set_placeholder(new Gtk.Label({label: 'No bookmarks yet (Ctrl+D)', xalign: 0, margin_start: 12, margin_bottom: 6, css_classes: ['dim-label']}));
+        this._marks.connect('row-activated', (_l, row) => this._goTo(row._page));
+        const marksAdd = new Gtk.Button({icon_name: 'list-add-symbolic', tooltip_text: 'Bookmark this page (Ctrl+D)', css_classes: ['flat', 'circular']});
+        marksAdd.connect('clicked', () => this._toggleMark());
+        const marksHead = new Gtk.Box({margin_start: 12, margin_end: 4});
+        marksHead.append(new Gtk.Label({label: 'Bookmarks', xalign: 0, hexpand: true, css_classes: ['heading']}));
+        marksHead.append(marksAdd);
+        const side = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
         side.add_css_class('ctp-side');
-        // The contents sit at the side of the text.
+        side.append(marksHead);
+        side.append(this._marks);
+        side.append(new Gtk.Label({label: 'Contents', xalign: 0, margin_start: 12, margin_top: 8, margin_bottom: 2, css_classes: ['heading']}));
+        side.append(tocScroll);
+        side.set_size_request(300, -1);
         side.visible = false;
-        side.set_size_request(180, -1);
         this._side = side;
-        this._split = new Gtk.Paned({
-            orientation: Gtk.Orientation.HORIZONTAL, start_child: side, end_child: this._scroller,
-            resize_start_child: false, resize_end_child: true, shrink_start_child: false, shrink_end_child: false,
-            wide_handle: true, position: 300,
+        // A handle makes it wider or narrower: the pointer's x in the split is the new width.
+        const handle = new Gtk.Box({width_request: 8, cursor: Gdk.Cursor.new_from_name('col-resize', null)});
+        handle.add_css_class('ctp-handle');
+        side.bind_property('visible', handle, 'visible', GObject.BindingFlags.SYNC_CREATE);
+        let dragging = false;
+        const press = new Gtk.GestureClick();
+        press.connect('pressed', () => { dragging = true; });
+        press.connect('released', () => { dragging = false; });
+        press.connect('stopped', () => { dragging = false; });
+        handle.add_controller(press);
+        const motion = new Gtk.EventControllerMotion({propagation_phase: Gtk.PropagationPhase.CAPTURE});
+        motion.connect('motion', (_c, x) => {
+            if (dragging)
+                side.set_size_request(Math.max(180, Math.min(640, Math.round(x) - 4)), -1);
         });
-        this._split.connect('notify::position', () => GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-            this._updateMargins();
-            return GLib.SOURCE_REMOVE;
-        }));
-        this._split.vexpand = true;
+        this._split = new Gtk.Box({vexpand: true});
+        this._scroller.hexpand = true;
+        this._split.append(side);
+        this._split.append(handle);
+        this._split.append(this._scroller);
+        this._split.add_controller(motion);
         this._scroller.vadjustment.connect('value-changed', () => this._onScroll());
         // Keep lines at a readable length (also when the window changes size, e.g. full
         // screen); not during allocation, that breaks the layout pass.
         this._lastWidth = 0;
         this._scroller.add_tick_callback(() => {
+            // (once the width has settled: laying the text out again takes a while)
             const w = this._scroller.get_width();
+            const now = GLib.get_monotonic_time();
             if (w !== this._lastWidth) {
                 this._lastWidth = w;
+                this._settleAt = this._marginKey === undefined ? now : now + 150000;
+            } else if (this._settleAt && now >= this._settleAt) {
+                this._settleAt = 0;
                 this._updateMargins();
             }
             return GLib.SOURCE_CONTINUE;
@@ -144,22 +177,15 @@ export const Klass = class MochaPdfRenderer extends Adw.Bin {
 
         this._pageLabel = new Gtk.Label({css_classes: ['numeric']});
         this._tocBtn = new Gtk.ToggleButton({
-            icon_name: 'sidebar-show-symbolic', tooltip_text: 'Contents (F9)', css_classes: ['circular', 'flat'], sensitive: false,
+            icon_name: 'sidebar-show-symbolic', tooltip_text: 'Contents and bookmarks (F9)', css_classes: ['circular', 'flat'],
         });
         this._tocBtn.connect('toggled', b => {
             this._side.visible = b.active;
-            if (b.active)
-                this._split.position = 300;
             GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
                 this._updateMargins();
                 return GLib.SOURCE_REMOVE;
             });
         });
-        this._marksBtn = new Gtk.MenuButton({
-            icon_name: 'user-bookmarks-symbolic', tooltip_text: 'Bookmarks (Ctrl+B) · Ctrl+D bookmarks this page', css_classes: ['circular', 'flat'],
-            direction: Gtk.ArrowType.UP,
-        });
-        this._marksBtn.set_create_popup_func(() => this._marksBtn.popover = this._makeMarksPopover());
         const open = new Gtk.Button({
             child: new Adw.ButtonContent({icon_name: 'tab-new-symbolic', label: 'Open in Reader'}),
             tooltip_text: 'Open this PDF in Mocha Reader, with tabs (Ctrl+O)', css_classes: ['flat'],
@@ -171,7 +197,6 @@ export const Klass = class MochaPdfRenderer extends Adw.Bin {
         this._pageLabel.hexpand = true;
         this._pageLabel.xalign = 0.5;
         bar.append(this._tocBtn);
-        bar.append(this._marksBtn);
         bar.append(this._pageLabel);
         bar.append(open);
         const column = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
@@ -181,18 +206,18 @@ export const Klass = class MochaPdfRenderer extends Adw.Bin {
         this.child = column;
         this._toolbar = new Gtk.Box({visible: false});
 
-        // Keyboard: F9 contents, Ctrl+B bookmarks, Ctrl+D bookmark this page, Ctrl+O open in the reader.
+        // Keyboard: F9 contents, Ctrl+D bookmark this page, Ctrl+O open in the reader.
         const keys = new Gtk.ShortcutController({scope: Gtk.ShortcutScope.GLOBAL});
         const bind = (accel, fn) => keys.add_shortcut(new Gtk.Shortcut({
             trigger: Gtk.ShortcutTrigger.parse_string(accel),
             action: Gtk.CallbackAction.new(() => { fn(); return true; }),
         }));
         bind('F9', () => { if (this._tocBtn.sensitive) this._tocBtn.active = !this._tocBtn.active; });
-        bind('<Control>b', () => this._marksBtn.popup());
         bind('<Control>d', () => this._toggleMark());
         bind('<Control>o', () => this._openInReader());
         this.add_controller(keys);
 
+        this._refreshMarks();
         this._start().catch(e => this.markFailed(e instanceof GLib.Error ? e : new GLib.Error(Gio.IOErrorEnum, Gio.IOErrorEnum.FAILED, String(e))));
         this.markInitialized();
     }
@@ -415,7 +440,6 @@ export const Klass = class MochaPdfRenderer extends Adw.Bin {
             this._toc.append(row);
             this._tocRows.push(row);
         }
-        this._tocBtn.sensitive = true;
         // Open by default (unless the window is too narrow for it).
         if (this._scroller.get_width() === 0 || this._scroller.get_width() >= 760)
             this._tocBtn.active = true;
@@ -490,57 +514,34 @@ export const Klass = class MochaPdfRenderer extends Adw.Bin {
         else
             delete all[key];
         this._saveMarks(all);
+        this._refreshMarks();
     }
 
-    _makeMarksPopover() {
-        const key = this._file.get_path();
-        const all = this._loadMarks();
-        const marks = all[key] ?? [];
-        const cur = this._page ?? 1;
-        const pop = new Gtk.Popover();
-        const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 4, width_request: 300});
-        const here = marks.some(m => m.page === cur);
-        const add = new Gtk.Button({label: here ? `Remove bookmark from page ${cur}` : `Bookmark page ${cur}`});
-        add.connect('clicked', () => {
-            const list = (here ? marks.filter(m => m.page !== cur) : [...marks, {page: cur, label: this._sectionAt(cur)}])
-                .sort((a, b) => a.page - b.page);
-            if (list.length)
-                all[key] = list;
-            else
-                delete all[key];
-            this._saveMarks(all);
-            pop.popdown();
-        });
-        box.append(add);
-        if (marks.length)
-            box.append(new Gtk.Separator());
-        for (const m of marks) {
+    _refreshMarks() {
+        let row;
+        while ((row = this._marks.get_row_at_index(0)))
+            this._marks.remove(row);
+        for (const m of this._loadMarks()[this._file.get_path()] ?? []) {
             const line = new Gtk.Box({spacing: 2});
-            const go = new Gtk.Button({css_classes: ['flat'], hexpand: true});
-            go.set_child(new Gtk.Label({
-                label: m.label ? `${m.label} · p. ${m.page}` : `Page ${m.page}`,
-                xalign: 0, ellipsize: Pango.EllipsizeMode.END,
-            }));
-            go.connect('clicked', () => {
-                pop.popdown();
-                this._goTo(m.page);
-            });
-            const del = new Gtk.Button({icon_name: 'window-close-symbolic', css_classes: ['flat', 'circular'], tooltip_text: 'Remove'});
+            const text = m.label ? `${m.label} · p. ${m.page}` : `Page ${m.page}`;
+            line.append(new Gtk.Label({label: text, xalign: 0, hexpand: true, ellipsize: Pango.EllipsizeMode.END, tooltip_text: text, css_classes: ['l1']}));
+            const del = new Gtk.Button({icon_name: 'window-close-symbolic', css_classes: ['flat', 'circular'], tooltip_text: 'Remove bookmark', valign: Gtk.Align.CENTER});
             del.connect('clicked', () => {
-                const list = marks.filter(b => b.page !== m.page);
+                const all = this._loadMarks();
+                const key = this._file.get_path();
+                const list = (all[key] ?? []).filter(b => b.page !== m.page);
                 if (list.length)
                     all[key] = list;
                 else
                     delete all[key];
                 this._saveMarks(all);
-                pop.popdown();
+                this._refreshMarks();
             });
-            line.append(go);
             line.append(del);
-            box.append(line);
+            const r = new Gtk.ListBoxRow({child: line});
+            r._page = m.page;
+            this._marks.append(r);
         }
-        pop.set_child(box);
-        return pop;
     }
 
     _updatePageLabel(n) {
