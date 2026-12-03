@@ -147,10 +147,10 @@ export const Klass = class MochaPdfRenderer extends Adw.Bin {
         side.append(handle);
         this._side = side;
         let dragging = false;
-        const press = new Gtk.GestureClick();
-        press.connect('pressed', () => { dragging = true; });
-        press.connect('released', () => { dragging = false; });
-        press.connect('stopped', () => { dragging = false; });
+        // (a drag gesture, not a click: a click gives up as soon as the pointer moves away)
+        const press = new Gtk.GestureDrag();
+        press.connect('drag-begin', () => { dragging = true; });
+        press.connect('drag-end', () => { dragging = false; });
         handle.add_controller(press);
         const motion = new Gtk.EventControllerMotion({propagation_phase: Gtk.PropagationPhase.CAPTURE});
         motion.connect('motion', (_c, x) => {

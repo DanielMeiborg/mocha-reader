@@ -655,15 +655,12 @@ impl Win {
         split.add_overlay(&side);
         // Dragging the handle: the pointer's x in the split is the new width.
         let dragging = Rc::new(Cell::new(false));
-        let press = gtk::GestureClick::new();
+        // (a drag gesture, not a click: a click gives up as soon as the pointer moves away)
+        let press = gtk::GestureDrag::new();
         let d = dragging.clone();
-        press.connect_pressed(move |_, _, _, _| d.set(true));
+        press.connect_drag_begin(move |_, _, _| d.set(true));
         let d = dragging.clone();
-        press.connect_released(move |_, _, _, _| d.set(false));
-        press.connect_stopped({
-            let d = dragging.clone();
-            move |_| d.set(false)
-        });
+        press.connect_drag_end(move |_, _, _| d.set(false));
         handle.add_controller(press);
         let motion = gtk::EventControllerMotion::new();
         motion.set_propagation_phase(gtk::PropagationPhase::Capture);
