@@ -611,8 +611,10 @@ fn to_blocks(mut lines: Vec<Line>, w: f64, h: f64) -> (Vec<Block>, std::collecti
     // on or below the footer's.
     let mut top_limit = h * 0.94;
     // (a page number stands alone: "Petroni3" in an author list isn't one)
-    let digit = |l: &Line| l.text.split_whitespace().any(|t| t.len() <= 4 && t.chars().all(|c| c.is_ascii_digit()));
-    let header = lines.iter().filter(|l| l.y > h * 0.85 && l.text.len() < 120 && l.size <= body * 1.1 && digit(l)).map(|l| l.y).fold(None, |a: Option<f64>, y| Some(a.map_or(y, |a| a.min(y))));
+    let digit = |l: &Line| l.text.split_whitespace().any(|t| t.len() <= 4 && t.chars().all(|c| c.is_ascii_digit()) && !(t.len() == 4 && (t.starts_with("19") || t.starts_with("20"))));
+    // (a running header is the topmost line of the page: a number in a table cell isn't one)
+    let top_y = lines.iter().map(|l| l.y).fold(f64::MIN, f64::max);
+    let header = lines.iter().filter(|l| l.y > h * 0.85 && l.y > top_y - 3.0 && l.text.len() < 120 && l.size <= body * 1.1 && digit(l)).map(|l| l.y).fold(None, |a: Option<f64>, y| Some(a.map_or(y, |a| a.min(y))));
     if let Some(hy) = header {
         top_limit = hy - 7.0;
         lines.retain(|l| l.y < hy - 2.0);
@@ -761,7 +763,8 @@ fn to_blocks(mut lines: Vec<Line>, w: f64, h: f64) -> (Vec<Block>, std::collecti
             while k > 0 && same(&blocks[k - 1]) && (blocks[k - 1].kind == Kind::Fig || (blocks[k - 1].kind == Kind::P && blocks[k - 1].size < body * 0.95 && blocks[k - 1].lines <= 14)) {
                 k -= 1;
             }
-            let boxed = blocks[k..].iter().any(|b| b.kind == Kind::P);
+            // (only with pieces of graphics among them: a plain run of small paragraphs is text)
+            let boxed = blocks[k..].iter().any(|b| b.kind == Kind::P) && blocks[k..].iter().any(|b| b.kind == Kind::Fig);
             if boxed {
                 let top = blocks[k..].iter().map(|b| b.top).fold(f64::MIN, f64::max) + 3.0;
                 blocks.truncate(k);
