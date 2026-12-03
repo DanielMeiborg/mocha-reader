@@ -1011,10 +1011,15 @@ impl Win {
                     return;
                 }
                 let start = start.min(n.max(1));
+                // Without an outline, the contents are built from the headings as pages are read.
+                let mut no_outline = false;
+                let mut heads: Vec<(i32, Vec<(u8, String)>)> = vec![];
+                let mut labels: Vec<String> = vec![];
                 let mut held: Option<(i32, layout::Page)> = None;
                 for k in start..=n {
                     let Some(page) = doc.page(k - 1) else { continue };
                     let mut p = layout::page(&page);
+                    heads.push((k, layout::page_headings(&p)));
                     if let Some((hk, mut hp)) = held.take() {
                         layout::merge(&mut hp, &mut p);
                         if tx.send_blocking(Msg::Page(hk, hp)).is_err() {
@@ -1024,8 +1029,10 @@ impl Win {
                     held = Some((k, p));
                     if k == start {
                         // Don't make the first page wait for the outline.
-                        let labels = (0..n).map(|i| doc.page(i).and_then(|p| p.label()).map(|l| l.to_string()).unwrap_or_default()).collect();
-                        let _ = tx.send_blocking(Msg::Outline(pdf::outline(&doc), labels));
+                        labels = (0..n).map(|i| doc.page(i).and_then(|p| p.label()).map(|l| l.to_string()).unwrap_or_default()).collect();
+                        let outline = pdf::outline(&doc);
+                        no_outline = outline.is_empty();
+                        let _ = tx.send_blocking(Msg::Outline(outline, labels.clone()));
                     }
                 }
                 if let Some((hk, hp)) = held {
@@ -1035,9 +1042,15 @@ impl Win {
                 }
                 for k in (1..start).rev() {
                     let Some(page) = doc.page(k - 1) else { continue };
-                    if tx.send_blocking(Msg::Page(k, layout::page(&page))).is_err() {
+                    let p = layout::page(&page);
+                    heads.push((k, layout::page_headings(&p)));
+                    if tx.send_blocking(Msg::Page(k, p)).is_err() {
                         return;
                     }
+                }
+                if no_outline {
+                    heads.sort_by_key(|h| h.0);
+                    let _ = tx.send_blocking(Msg::Outline(layout::headings_outline(&heads), labels));
                 }
             });
         }

@@ -945,6 +945,56 @@ pub fn page(p: &poppler::Page) -> Page {
     Page { blocks, width: w, body }
 }
 
+/// The headings of a page (level 1–3 as in `Kind::H`, and the text).
+pub fn page_headings(p: &Page) -> Vec<(u8, String)> {
+    p.blocks
+        .iter()
+        .filter_map(|b| match b.kind {
+            Kind::H(l) => Some((l, b.text().split_whitespace().collect::<Vec<_>>().join(" "))),
+            _ => None,
+        })
+        // (a heading starts with a capital or a number; "ing data. 6.2 Human…" is a stray run-in)
+        .filter(|(_, t)| !t.is_empty() && t.chars().count() <= 110 && !t.starts_with(|c: char| c.is_lowercase()))
+        .collect()
+}
+
+/// A table of contents from the headings of a document without an outline: the numbering
+/// gives the depth ("2" → 0, "2.1" → 1); unnumbered headings are top level when they are
+/// "Abstract", "References" and the like, otherwise they hang under the previous heading.
+pub fn headings_outline(per_page: &[(i32, Vec<(u8, String)>)]) -> Vec<crate::pdf::OutlineItem> {
+    let number = |t: &str| -> Option<usize> {
+        let first = t.split_whitespace().next()?.trim_end_matches('.');
+        let parts: Vec<&str> = first.split('.').collect();
+        let ok = parts.iter().all(|p| !p.is_empty() && (p.chars().all(|c| c.is_ascii_digit()) || (p.len() == 1 && p.chars().all(|c| c.is_ascii_uppercase()))));
+        (ok && t.split_whitespace().nth(1).is_some()).then(|| parts.len() - 1)
+    };
+    let top = |t: &str| {
+        let l = t.to_lowercase();
+        ["abstract", "references", "bibliography", "acknowledg", "appendix", "conclusion", "introduction", "limitations", "ethic"].iter().any(|k| l.starts_with(k))
+    };
+    // Title and authors come before the abstract (or the first numbered section) on page 1.
+    let mut all: Vec<(i32, &str)> = per_page.iter().flat_map(|(pg, hs)| hs.iter().map(move |(_, t)| (*pg, t.as_str()))).collect();
+    if let Some(first) = all.iter().position(|(pg, t)| *pg == 1 && (t.to_lowercase().starts_with("abstract") || number(t) == Some(0))) {
+        all.drain(..first);
+    }
+    let mut out: Vec<crate::pdf::OutlineItem> = Vec::new();
+    let mut prev = 0usize;
+    for (page, t) in all {
+        if out.last().is_some_and(|o| o.title == t && o.page == page) {
+            continue;
+        }
+        let depth = match number(t) {
+            Some(d) => d,
+            None if top(t) => 0,
+            None => (prev + 1).min(3),
+        }
+        .min(3);
+        prev = depth;
+        out.push(crate::pdf::OutlineItem { level: depth as u32, title: t.to_string(), page });
+    }
+    out
+}
+
 /// A paragraph cut by the page break continues on the next page: true when `next`'s first
 /// block continues `prev`'s last one.
 pub fn continues(prev: &Page, next: &Page) -> bool {

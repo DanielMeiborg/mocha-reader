@@ -77,9 +77,12 @@ pub fn run(path: &str) -> i32 {
     };
 
     let mut held: Option<(i32, layout::Page)> = None;
+    let no_outline = crate::pdf::outline(&doc).is_empty();
+    let mut heads: Vec<(i32, Vec<(u8, String)>)> = vec![];
     for k in 1..=n {
         let Some(page) = doc.page(k - 1) else { continue };
         let mut p = layout::page(&page);
+        heads.push((k, layout::page_headings(&p)));
         if let Some((hk, mut hp)) = held.take() {
             layout::merge(&mut hp, &mut p);
             say(&out, page_json(hk, &hp));
@@ -88,6 +91,11 @@ pub fn run(path: &str) -> i32 {
     }
     if let Some((hk, hp)) = held {
         say(&out, page_json(hk, &hp));
+    }
+    if no_outline {
+        // No outline in the file: the contents come from the headings, once all pages are read.
+        let items: Vec<_> = layout::headings_outline(&heads).iter().map(|o| json!({"level": o.level, "title": o.title, "page": o.page})).collect();
+        say(&out, json!({"t": "outline", "items": items}));
     }
     say(&out, json!({"t": "done"}));
     let _ = figs.join(); // keep serving figures until the preview closes stdin
