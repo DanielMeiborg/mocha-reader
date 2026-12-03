@@ -249,7 +249,7 @@ struct Win {
     window: adw::ApplicationWindow,
     tab: RefCell<Option<adw::TabPage>>,
     title: adw::WindowTitle,
-    split: gtk::Box,
+    split: gtk::Overlay,
     side: gtk::Box,
     marks_list: gtk::ListBox,
     marks_add: gtk::Button,
@@ -346,8 +346,6 @@ impl Shell {
         let header = adw::HeaderBar::new();
         let toc_slot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         header.pack_start(&toc_slot);
-        let open_btn = gtk::Button::builder().icon_name("document-open-symbolic").tooltip_text("Open a PDF (Ctrl+O)").action_name("win.open").build();
-        header.pack_start(&open_btn);
         let size_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         size_box.add_css_class("linked");
         let smaller = gtk::Button::builder().label("A−").tooltip_text("Smaller text (Ctrl+−)").action_name("win.smaller").build();
@@ -626,26 +624,35 @@ impl Win {
         marks_head.append(&marks_add);
         let contents_title = gtk::Label::builder().label("Contents").xalign(0.0).margin_start(12).margin_top(8).margin_bottom(2).build();
         contents_title.add_css_class("heading");
-        // The contents sit at the side of the page, with a handle to make them wider or narrower.
-        let side = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        side.add_css_class("toc-pane");
-        side.append(&marks_head);
-        side.append(&marks_list);
-        side.append(&contents_title);
-        side.append(&toc_scroll);
-        side.set_size_request(settings.borrow().toc_width, -1);
-        side.set_visible(false);
+        // The sidebar lies over the page (which isn't affected by it), with a handle on its edge
+        // to make it wider or narrower. A scrolled window pins its width.
+        let inner = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        inner.add_css_class("toc-pane");
+        inner.append(&marks_head);
+        inner.append(&marks_list);
+        inner.append(&contents_title);
+        inner.append(&toc_scroll);
+        let outer = gtk::ScrolledWindow::builder()
+            .child(&inner)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_width(false)
+            .min_content_width(settings.borrow().toc_width)
+            .build();
+        outer.set_size_request(settings.borrow().toc_width, -1);
         let handle = gtk::Box::new(gtk::Orientation::Vertical, 0);
         handle.set_width_request(8);
         handle.add_css_class("toc-handle");
         handle.set_cursor_from_name(Some("col-resize"));
-        handle.set_visible(false);
-        side.bind_property("visible", &handle, "visible").sync_create().build();
-        stack.set_hexpand(true);
-        let split = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        split.append(&side);
-        split.append(&handle);
-        split.append(&stack);
+        let side = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        side.set_halign(gtk::Align::Start);
+        side.set_hexpand(false);
+        side.append(&outer);
+        side.append(&handle);
+        side.set_visible(false);
+        let split = gtk::Overlay::new();
+        split.set_child(Some(&stack));
+        split.add_overlay(&side);
         // Dragging the handle: the pointer's x in the split is the new width.
         let dragging = Rc::new(Cell::new(false));
         let press = gtk::GestureClick::new();
@@ -660,11 +667,12 @@ impl Win {
         handle.add_controller(press);
         let motion = gtk::EventControllerMotion::new();
         motion.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let (sd, st, ss) = (side.clone(), settings.clone(), dragging.clone());
+        let (outer_c, st, ss) = (outer.clone(), settings.clone(), dragging.clone());
         motion.connect_motion(move |_, x, _| {
             if ss.get() {
                 let w = (x as i32 - 4).clamp(180, 640);
-                sd.set_size_request(w, -1);
+                outer_c.set_min_content_width(w);
+                outer_c.set_size_request(w, -1);
                 st.borrow_mut().toc_width = w;
             }
         });
@@ -783,10 +791,9 @@ impl Win {
         let width = self.split.width() as f64;
         let view_w = self.scroller.width() as f64;
         let size = self.settings.borrow().size;
-        // The text is centred on the window; the contents at the side don't count.
-        let side = (width - view_w).max(0.0);
+        // The sidebar lies over the page, so the text is simply centred.
         let free = ((width - size * 34.0) / 2.0).max(0.0);
-        let (ml, mr) = (((free - side).max(28.0)) as i32, free.max(28.0) as i32);
+        let (ml, mr) = (free.max(28.0) as i32, free.max(28.0) as i32);
         let col = (view_w as i32 - ml - mr).max(200);
         // Changing a margin or a tag lays the whole text out again: only when something changed.
         let key = (ml, mr, col, size as i32);

@@ -127,19 +127,25 @@ export const Klass = class MochaPdfRenderer extends Adw.Bin {
         const marksHead = new Gtk.Box({margin_start: 12, margin_end: 4});
         marksHead.append(new Gtk.Label({label: 'Bookmarks', xalign: 0, hexpand: true, css_classes: ['heading']}));
         marksHead.append(marksAdd);
-        const side = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
-        side.add_css_class('ctp-side');
-        side.append(marksHead);
-        side.append(this._marks);
-        side.append(new Gtk.Label({label: 'Contents', xalign: 0, margin_start: 12, margin_top: 8, margin_bottom: 2, css_classes: ['heading']}));
-        side.append(tocScroll);
-        side.set_size_request(300, -1);
-        side.visible = false;
-        this._side = side;
-        // A handle makes it wider or narrower: the pointer's x in the split is the new width.
+        const inner = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
+        inner.add_css_class('ctp-side');
+        inner.append(marksHead);
+        inner.append(this._marks);
+        inner.append(new Gtk.Label({label: 'Contents', xalign: 0, margin_start: 12, margin_top: 8, margin_bottom: 2, css_classes: ['heading']}));
+        inner.append(tocScroll);
+        // The sidebar lies over the text (which isn't affected by it); a scrolled window pins its
+        // width, and a handle on its edge makes it wider or narrower.
+        const outer = new Gtk.ScrolledWindow({
+            child: inner, hscrollbar_policy: Gtk.PolicyType.NEVER, vscrollbar_policy: Gtk.PolicyType.NEVER,
+            propagate_natural_width: false, min_content_width: 300,
+        });
+        outer.set_size_request(300, -1);
         const handle = new Gtk.Box({width_request: 8, cursor: Gdk.Cursor.new_from_name('col-resize', null)});
         handle.add_css_class('ctp-handle');
-        side.bind_property('visible', handle, 'visible', GObject.BindingFlags.SYNC_CREATE);
+        const side = new Gtk.Box({halign: Gtk.Align.START, hexpand: false, visible: false});
+        side.append(outer);
+        side.append(handle);
+        this._side = side;
         let dragging = false;
         const press = new Gtk.GestureClick();
         press.connect('pressed', () => { dragging = true; });
@@ -148,14 +154,14 @@ export const Klass = class MochaPdfRenderer extends Adw.Bin {
         handle.add_controller(press);
         const motion = new Gtk.EventControllerMotion({propagation_phase: Gtk.PropagationPhase.CAPTURE});
         motion.connect('motion', (_c, x) => {
-            if (dragging)
-                side.set_size_request(Math.max(180, Math.min(640, Math.round(x) - 4)), -1);
+            if (dragging) {
+                const w = Math.max(180, Math.min(640, Math.round(x) - 4));
+                outer.min_content_width = w;
+                outer.set_size_request(w, -1);
+            }
         });
-        this._split = new Gtk.Box({vexpand: true});
-        this._scroller.hexpand = true;
-        this._split.append(side);
-        this._split.append(handle);
-        this._split.append(this._scroller);
+        this._split = new Gtk.Overlay({vexpand: true, child: this._scroller});
+        this._split.add_overlay(side);
         this._split.add_controller(motion);
         this._scroller.vadjustment.connect('value-changed', () => this._onScroll());
         // Keep lines at a readable length (also when the window changes size, e.g. full
@@ -264,12 +270,9 @@ export const Klass = class MochaPdfRenderer extends Adw.Bin {
         if (width <= 0)
             return;
         const em = e => Math.round(e * this._size);
-        // Centred on the window: the contents at the side don't count.
-        const total = this._split.get_width();
-        const side = Math.max(0, total - width);
-        const free = Math.max(0, Math.round((total - this._size * 34) / 2));
-        const m = Math.max(24, free - side);
-        const right = Math.max(24, free);
+        // The sidebar lies over the text, so it is simply centred.
+        const m = Math.max(24, Math.round((width - this._size * 34) / 2));
+        const right = m;
         const key = `${m}/${right}/${width}`;
         if (key === this._marginKey)
             return;
