@@ -1203,7 +1203,7 @@ impl Win {
             let after = self.buf.iter_at_line(k + 1).unwrap_or(self.buf.end_iter());
             d.slots.push(self.buf.create_mark(None, &after, true));
         }
-        self.title.set_subtitle(&format!("Page {} of {pages}", d.start));
+        self.set_page_label(d.start, pages);
     }
 
     fn build_outline(self: &Rc<Self>, items: Vec<OutlineItem>) {
@@ -1275,6 +1275,8 @@ impl Win {
         let cur = self.doc.borrow().as_ref().map(|d| d.current);
         if let Some(p) = cur {
             self.follow_toc(p);
+            let pages = self.doc.borrow().as_ref().map_or(0, |d| d.pages);
+            self.set_page_label(p, pages);
         }
     }
 
@@ -1289,6 +1291,13 @@ impl Win {
     }
 
     // ---- bookmarks -----------------------------------------------------------------------
+
+    /// Subtitle: the current chapter, then "Page x of y".
+    fn set_page_label(&self, page: i32, pages: i32) {
+        let sec = self.section_at(page);
+        let sec = sec.trim();
+        self.title.set_subtitle(&if sec.is_empty() { format!("Page {page} of {pages}") } else { format!("{sec} · Page {page} of {pages}") });
+    }
 
     fn section_at(&self, page: i32) -> String {
         let rows = self.toc_rows.borrow();
@@ -1614,7 +1623,7 @@ impl Win {
             d.current = p;
             (p, d.pages, d.path.clone())
         };
-        self.title.set_subtitle(&format!("Page {page} of {pages}"));
+        self.set_page_label(page, pages);
         self.settings.borrow_mut().positions.insert(path, page);
         self.follow_toc(page);
         self.queue_fig_update();
