@@ -77,6 +77,8 @@ pub struct Block {
     pub quote: bool,
     /// Column of the page it came from (0 = full width).
     pub col: u8,
+    /// Font size of the first line.
+    pub size: f64,
     /// Horizontal extent for figures (the column they sit in).
     pub x0: f64,
     pub x1: f64,
@@ -94,10 +96,10 @@ impl Block {
         self.runs.iter().map(|r| r.t.as_str()).collect()
     }
     fn new(kind: Kind, l: &Line) -> Block {
-        Block { kind, runs: l.runs.clone(), top: l.y + l.size, bot: l.y, indent: false, quote: false, col: l.col, x0: l.x0, x1: l.x1, aside: String::new(), glyphs: vec![], lines: 1, raw: vec![] }
+        Block { kind, runs: l.runs.clone(), top: l.y + l.size, bot: l.y, indent: false, quote: false, col: l.col, size: l.size, x0: l.x0, x1: l.x1, aside: String::new(), glyphs: vec![], lines: 1, raw: vec![] }
     }
     fn fig(top: f64, bot: f64, (x0, x1): (f64, f64)) -> Block {
-        Block { kind: Kind::Fig, runs: vec![], top, bot, indent: false, quote: false, col: 0, x0, x1, aside: String::new(), glyphs: vec![], lines: 0, raw: vec![] }
+        Block { kind: Kind::Fig, runs: vec![], top, bot, indent: false, quote: false, col: 0, size: 0.0, x0, x1, aside: String::new(), glyphs: vec![], lines: 0, raw: vec![] }
     }
 }
 
@@ -753,12 +755,28 @@ fn to_blocks(mut lines: Vec<Line>, w: f64, h: f64) -> (Vec<Block>, std::collecti
             // text block (or the header) and its caption.
             // (what is "above" is in the same column, or spans the page)
             let same = |b: &Block| l.col == 0 || b.col == l.col || b.col == 0;
+            // A figure that is a box of small text (a worked example) with its caption below:
+            // the small paragraphs just above the caption are part of the figure.
+            let mut k = blocks.len();
+            while k > 0 && same(&blocks[k - 1]) && (blocks[k - 1].kind == Kind::Fig || (blocks[k - 1].kind == Kind::P && blocks[k - 1].size < body * 0.95 && blocks[k - 1].lines <= 14)) {
+                k -= 1;
+            }
+            let boxed = blocks[k..].iter().any(|b| b.kind == Kind::P);
+            if boxed {
+                let top = blocks[k..].iter().map(|b| b.top).fold(f64::MIN, f64::max) + 3.0;
+                blocks.truncate(k);
+                let mut f = Block::fig(top, l.y + l.size, col_x(l.col));
+                f.col = l.col;
+                blocks.push(f);
+            }
             let last = blocks.iter().rposition(|b| same(b));
             if let Some(k) = last.filter(|&k| blocks[k].kind == Kind::Fig) {
                 // Below the descenders of the text above.
                 let lim = blocks[..k].iter().rev().find(|b| same(b)).map_or(top_limit, |b| b.bot - 4.0);
                 let above = &mut blocks[k];
-                above.top = above.top.max(lim);
+                if !boxed {
+                    above.top = above.top.max(lim);
+                }
                 above.bot = above.bot.min(l.y + l.size);
                 if l.col == 0 {
                     (above.x0, above.x1) = (0.0, w);

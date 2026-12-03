@@ -86,6 +86,8 @@ fn drop_rotated(gs: Vec<Glyph>) -> Vec<Glyph> {
     // Upright characters are taller than wide; a rotated one's box is a thin slice across the line.
     let sideways = |g: &Glyph| !g.c.is_whitespace() && (g.top - g.bot) > 1.0 && g.w > 1.3 * (g.top - g.bot);
     let mut keep = vec![true; gs.len()];
+    // (x, size, lowest y, highest y) of each sideways run
+    let mut runs: Vec<(f64, f64, f64, f64)> = vec![];
     let mut i = 0;
     while i < gs.len() {
         if !sideways(&gs[i]) {
@@ -100,16 +102,16 @@ fn drop_rotated(gs: Vec<Glyph>) -> Vec<Glyph> {
         }
         if n >= 5 {
             keep[i..j].iter_mut().for_each(|k| *k = false);
+            let ys = gs[i..j].iter().filter(|g| !g.c.is_whitespace()).map(|g| g.y);
+            let (lo, hi) = ys.fold((f64::MAX, f64::MIN), |(l, h), y| (l.min(y), h.max(y)));
+            runs.push((gs[i].x, gs[i].size, lo, hi));
         }
         i = j.max(i + 1);
     }
     // The rest of the same column of sideways characters (their boxes aren't all thin).
-    let dropped: Vec<(f64, f64)> = gs.iter().zip(&keep).filter(|(_, k)| !**k).map(|(g, _)| (g.x, g.size)).collect();
-    if let Some(&(sx, ss)) = dropped.first() {
-        for (g, k) in gs.iter().zip(keep.iter_mut()) {
-            if dropped.iter().any(|d| (g.x - d.0).abs() < 1.0 && (g.size - d.1).abs() < 1.0) && (g.x - sx).abs() < 400.0 && ss > 0.0 {
-                *k = false;
-            }
+    for (g, k) in gs.iter().zip(keep.iter_mut()) {
+        if runs.iter().any(|r| (g.x - r.0).abs() < 1.0 && (g.size - r.1).abs() < 1.0 && g.y > r.2 - 2.5 * r.1 && g.y < r.3 + 2.5 * r.1) {
+            *k = false;
         }
     }
     gs.into_iter().zip(keep).filter(|(_, k)| *k).map(|(g, _)| g).collect()
