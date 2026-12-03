@@ -83,16 +83,14 @@ export const Klass = class MochaPdfRenderer extends Adw.Bin {
             } catch (e) {
                 console.error(`mocha-reader preview: ${e}`);
             }
-            this.markInitialized();
-            this.markReady();
-            let tries = 0;
-            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 30, () => {
-                const root = this.get_root();
-                if (root) {
-                    root.close();
-                    return GLib.SOURCE_REMOVE;
-                }
-                return ++tries < 50 ? GLib.SOURCE_CONTINUE : GLib.SOURCE_REMOVE;
+            // Never mark ready: that is what makes the previewer show its window. Instead dismiss the
+            // (still hidden) window at once; closing it also cancels the previewer's 200 ms present timer.
+            GLib.idle_add(GLib.PRIORITY_HIGH, () => {
+                const app = Gio.Application.get_default();
+                const win = app?.get_windows?.()[0];
+                if (win)
+                    win.emit('close-request');
+                return GLib.SOURCE_REMOVE;
             });
             return;
         }
