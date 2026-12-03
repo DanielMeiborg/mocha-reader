@@ -452,6 +452,28 @@ impl Shell {
 
     fn connect(self: &Rc<Self>) {
         let win = &self.window;
+        // The sidebar follows the window width (maximized vs. half screen) when it crosses the
+        // threshold; toggling by hand holds until the next crossing.
+        {
+            let sh = Rc::downgrade(self);
+            let wide = std::cell::Cell::new(None::<bool>);
+            win.add_tick_callback(move |window, _| {
+                let w = window.width();
+                if w > 0 {
+                    let now = w >= 760;
+                    if wide.replace(Some(now)).is_some_and(|before| before != now) {
+                        if let Some(sh) = sh.upgrade() {
+                            for win in sh.wins.borrow().iter() {
+                                if win.toc_btn.is_sensitive() {
+                                    win.toc_btn.set_active(now);
+                                }
+                            }
+                        }
+                    }
+                }
+                glib::ControlFlow::Continue
+            });
+        }
         let action = |name: &str, f: Box<dyn Fn(&Rc<Shell>)>| {
             let a = gio::SimpleAction::new(name, None);
             let sh = Rc::downgrade(self);
