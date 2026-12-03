@@ -655,7 +655,7 @@ fn to_blocks(mut lines: Vec<Line>, w: f64, h: f64) -> (Vec<Block>, std::collecti
             continue;
         }
         let (margin, right) = (margins[l.col as usize], rights[l.col as usize]);
-        if std::env::var_os("CTP_LINES").is_some() {
+        if std::env::var_os("MOCHA_LINES").is_some() {
             eprintln!("c{} row={} y={:6.1} x0={:5.1} x1={:5.1} s={:4.1} {}", l.col, l.row as u8, l.y, l.x0, l.x1, l.size, l.text.chars().take(70).collect::<String>());
         }
         let words = l.text.split(' ').count();
@@ -832,7 +832,7 @@ fn to_blocks(mut lines: Vec<Line>, w: f64, h: f64) -> (Vec<Block>, std::collecti
         prev = Some(l.clone());
     }
     blocks.extend(cur.take());
-    if std::env::var_os("CTP_BLOCKS").is_some() {
+    if std::env::var_os("MOCHA_BLOCKS").is_some() {
         for b in &blocks {
             eprintln!("block {:?} col{} top {:.0} bot {:.0} x {:.0}-{:.0} {}", b.kind, b.col, b.top, b.bot, b.x0, b.x1, b.text().chars().take(40).collect::<String>());
         }

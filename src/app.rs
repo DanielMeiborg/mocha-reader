@@ -9,7 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-pub const APP_ID: &str = "io.github.catppuccin_reader";
+pub const APP_ID: &str = "com.danielmeiborg.MochaReader";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub const FONTS: [(&str, &str); 5] = [
@@ -63,8 +63,19 @@ impl Default for Settings {
     }
 }
 
+/// The app used to be called ctp-reader: carry its settings and bookmarks over.
+fn migrate_config() {
+    let base = glib::user_config_dir();
+    let (old, new) = (base.join("ctp-reader"), base.join("mocha-reader"));
+    if old.is_dir() && !new.exists() && std::fs::create_dir_all(&new).is_ok() {
+        for f in std::fs::read_dir(&old).into_iter().flatten().flatten() {
+            let _ = std::fs::copy(f.path(), new.join(f.file_name()));
+        }
+    }
+}
+
 fn settings_path() -> std::path::PathBuf {
-    glib::user_config_dir().join("ctp-reader").join("settings.json")
+    glib::user_config_dir().join("mocha-reader").join("settings.json")
 }
 
 impl Settings {
@@ -90,7 +101,7 @@ struct Bookmark {
 }
 
 fn bookmarks_path() -> std::path::PathBuf {
-    glib::user_config_dir().join("ctp-reader").join("bookmarks.json")
+    glib::user_config_dir().join("mocha-reader").join("bookmarks.json")
 }
 
 fn load_bookmarks(doc: &str) -> Vec<Bookmark> {
@@ -264,11 +275,12 @@ pub fn run() -> i32 {
         .application_id(APP_ID)
         .flags(gio::ApplicationFlags::HANDLES_OPEN)
         .build();
+    migrate_config();
     let settings = Rc::new(RefCell::new(Settings::load()));
     app.connect_startup(|app| {
         adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
         gtk::Window::set_default_icon_name(APP_ID);
-        glib::set_application_name("Catppuccin Reader");
+        glib::set_application_name("Mocha Reader");
         let css = gtk::CssProvider::new();
         css.load_from_string(PALETTE_CSS);
         gtk::style_context_add_provider_for_display(&gdk::Display::default().unwrap(), &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -327,7 +339,7 @@ impl Shell {
     }
 
     fn new(app: &adw::Application, settings: Rc<RefCell<Settings>>) -> Rc<Shell> {
-        let window = adw::ApplicationWindow::builder().application(app) .default_width(1100).default_height(860).maximized(true).title("Catppuccin Reader").build();
+        let window = adw::ApplicationWindow::builder().application(app) .default_width(1100).default_height(860).maximized(true).title("Mocha Reader").build();
         let header = adw::HeaderBar::new();
         let toc_slot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         header.pack_start(&toc_slot);
@@ -347,7 +359,7 @@ impl Shell {
         size_box.append(&bigger);
         let menu = gio::Menu::new();
         menu.append(Some("Next font"), Some("win.next-font"));
-        menu.append(Some("About Catppuccin Reader"), Some("win.about"));
+        menu.append(Some("About Mocha Reader"), Some("win.about"));
         let menu_btn = gtk::MenuButton::builder().icon_name("open-menu-symbolic").menu_model(&menu).tooltip_text("Main menu").primary(true).build();
         header.pack_end(&menu_btn);
         header.pack_end(&size_box);
@@ -416,7 +428,7 @@ impl Shell {
                 self.toc_slot.append(&w.toc_btn);
                 self.header.set_title_widget(Some(&w.title));
                 let t = w.title.title();
-                self.window.set_title(Some(if t.is_empty() { "Catppuccin Reader" } else { &t }));
+                self.window.set_title(Some(if t.is_empty() { "Mocha Reader" } else { &t }));
                 w.schedule_margins();
             }
             None => self.header.set_title_widget(None::<&gtk::Widget>),
@@ -460,10 +472,10 @@ impl Shell {
         action("open", Box::new(|sh| sh.choose_file()));
         action("about", Box::new(|sh| {
             let about = adw::AboutDialog::builder()
-                .application_name("Catppuccin Reader")
+                .application_name("Mocha Reader")
                 .application_icon(APP_ID)
                 .version(VERSION)
-                .developer_name("Catppuccin Reader")
+                .developer_name("Mocha Reader")
                 .comments("Read PDFs as reflowed text in Catppuccin colours.")
                 .build();
             about.present(Some(&sh.window));
@@ -615,7 +627,7 @@ impl Win {
 
         let status = adw::StatusPage::builder()
             .icon_name("x-office-document-symbolic")
-            .title("Catppuccin Reader")
+            .title("Mocha Reader")
             .description("Drop a PDF here, or press Ctrl+O")
             .build();
         status.add_css_class("ctp-status");
@@ -1060,16 +1072,16 @@ impl Win {
             fig_tx,
         });
 
-        // Debugging aid: CTP_SNAP=out.png [CTP_SNAP_DY=pixels] saves the view a few seconds in.
-        if let Some(out) = std::env::var_os("CTP_SNAP") {
+        // Debugging aid: MOCHA_SNAP=out.png [MOCHA_SNAP_DY=pixels] saves the view a few seconds in.
+        if let Some(out) = std::env::var_os("MOCHA_SNAP") {
             let w = Rc::downgrade(self);
-            let dy: f64 = std::env::var("CTP_SNAP_DY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+            let dy: f64 = std::env::var("MOCHA_SNAP_DY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
             glib::timeout_add_local_once(std::time::Duration::from_millis(3000), move || {
                 let Some(w) = w.upgrade() else { return };
                 w.release();
                 let adj = w.scroller.vadjustment();
                 eprintln!("snap: before {} ({})", adj.value(), w.title.subtitle());
-                match std::env::var("CTP_SNAP_FIND") {
+                match std::env::var("MOCHA_SNAP_FIND") {
                     Ok(find) => {
                         let from = w.buf.mark("jump").map_or(w.buf.start_iter(), |m| w.buf.iter_at_mark(&m));
                         if let Some((it, _)) = from.forward_search(&find, gtk::TextSearchFlags::CASE_INSENSITIVE, None) {
@@ -1114,7 +1126,7 @@ impl Win {
     }
 
     fn handle(self: &Rc<Self>, msg: Msg) {
-        if std::env::var_os("CTP_DEBUG").is_some() {
+        if std::env::var_os("MOCHA_DEBUG").is_some() {
             eprintln!("msg {}", match &msg { Msg::Meta { pages, .. } => format!("meta {pages}"), Msg::Outline(o, _) => format!("outline {}", o.len()), Msg::Page(n, p) => format!("page {n} ({} blocks)", p.blocks.len()), Msg::Fig(i, f) => format!("fig {i} {}", f.is_some()), Msg::Formula(i, _) => format!("formula {i}"), Msg::Failed(e) => e.clone() });
         }
         match msg {

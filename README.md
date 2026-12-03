@@ -1,4 +1,4 @@
-# Catppuccin Reader
+# Mocha Reader
 
 A GNOME PDF reader that reflows PDFs into comfortable text in Catppuccin Mocha colours.
 
@@ -8,8 +8,8 @@ A GNOME PDF reader that reflows PDFs into comfortable text in Catppuccin Mocha c
 
 ```
 ./install.sh                      # ~/.local (PREFIX=/usr/local for all users)
-xdg-mime default io.github.catppuccin_reader.desktop application/pdf
-ctp-reader --version
+xdg-mime default com.danielmeiborg.MochaReader.desktop application/pdf
+mocha-reader --version
 ```
 
 Shortcuts: Ctrl+O open, Ctrl+T new tab, Ctrl+W close tab, Ctrl+Tab next tab, F9 contents,

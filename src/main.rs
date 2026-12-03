@@ -7,7 +7,7 @@ fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().collect();
     let code = match args.get(1).map(String::as_str) {
         Some("--version" | "-V") => {
-            println!("ctp-reader {}", env!("CARGO_PKG_VERSION"));
+            println!("mocha-reader {}", env!("CARGO_PKG_VERSION"));
             0
         }
         Some("--emit") if args.len() > 2 => emit::run(&args[2]),

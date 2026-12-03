@@ -1,14 +1,14 @@
 [Desktop Entry]
 Type=Application
-Name=Catppuccin Reader
+Name=Mocha Reader
 GenericName=PDF Reader
 Comment=Read PDFs as reflowed text in Catppuccin colours
 Exec=@BIN@ %F
-Icon=io.github.catppuccin_reader
+Icon=com.danielmeiborg.MochaReader
 Terminal=false
 MimeType=application/pdf;
 Categories=Office;Viewer;GTK;
 Keywords=pdf;reader;reflow;catppuccin;papers;
 StartupNotify=true
-StartupWMClass=io.github.catppuccin_reader
+StartupWMClass=com.danielmeiborg.MochaReader
 DBusActivatable=false

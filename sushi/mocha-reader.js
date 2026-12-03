@@ -1,5 +1,5 @@
-// Catppuccin Reader preview for GNOME Files (Sushi, press space on a PDF).
-// The reflowing is done by the ctp-reader binary (`ctp-reader --emit file.pdf`); this file only
+// Mocha Reader preview for GNOME Files (Sushi, press space on a PDF).
+// The reflowing is done by the mocha-reader binary (`mocha-reader --emit file.pdf`); this file only
 // shows what it streams. Installed to ~/.local/share/sushi/plugins-1/.
 
 import Adw from 'gi://Adw';
@@ -15,7 +15,7 @@ import {Renderer} from 'resource:///org/gnome/NautilusPreviewer/plugin-api-1.js'
 Gio._promisify(Gio.DataInputStream.prototype, 'read_line_async', 'read_line_finish');
 Gio._promisify(Gio.OutputStream.prototype, 'write_all_async', 'write_all_finish');
 
-const BIN = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'ctp-reader']);
+const BIN = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'mocha-reader']);
 const FONTS = [
     '"Atkinson Hyperlegible Next", "Atkinson Hyperlegible", sans-serif',
     '"Adwaita Sans", "Inter", sans-serif',
@@ -26,7 +26,7 @@ const FONTS = [
 
 const readSettings = () => {
     try {
-        const path = GLib.build_filenamev([GLib.get_user_config_dir(), 'ctp-reader', 'settings.json']);
+        const path = GLib.build_filenamev([GLib.get_user_config_dir(), 'mocha-reader', 'settings.json']);
         const [, bytes] = GLib.file_get_contents(path);
         return JSON.parse(new TextDecoder().decode(bytes));
     } catch {
@@ -57,9 +57,9 @@ const installCss = (font, size) => {
     Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
 };
 
-export const Klass = class CtpPdfRenderer extends Adw.Bin {
+export const Klass = class MochaPdfRenderer extends Adw.Bin {
     static {
-        GObject.registerClass({GTypeName: 'CtpPdfRenderer', Implements: [Renderer]}, this);
+        GObject.registerClass({GTypeName: 'MochaPdfRenderer', Implements: [Renderer]}, this);
     }
 
     constructor(file, fileInfo, constructProperties = {}) {
@@ -79,7 +79,7 @@ export const Klass = class CtpPdfRenderer extends Adw.Bin {
             try {
                 Gio.Subprocess.new([BIN, file.get_path()], Gio.SubprocessFlags.NONE);
             } catch (e) {
-                console.error(`ctp-reader preview: ${e}`);
+                console.error(`mocha-reader preview: ${e}`);
             }
             this.markInitialized();
             this.markReady();
@@ -162,7 +162,7 @@ export const Klass = class CtpPdfRenderer extends Adw.Bin {
         this._marksBtn.set_create_popup_func(() => this._marksBtn.popover = this._makeMarksPopover());
         const open = new Gtk.Button({
             child: new Adw.ButtonContent({icon_name: 'tab-new-symbolic', label: 'Open in Reader'}),
-            tooltip_text: 'Open this PDF in Catppuccin Reader, with tabs (Ctrl+O)', css_classes: ['flat'],
+            tooltip_text: 'Open this PDF in Mocha Reader, with tabs (Ctrl+O)', css_classes: ['flat'],
         });
         open.connect('clicked', () => this._openInReader());
         // The controls are a bar at the top of the preview.
@@ -449,9 +449,9 @@ export const Klass = class CtpPdfRenderer extends Adw.Bin {
             this._tocBtn.active = false;
     }
 
-    // ---- bookmarks (shared with the reader: ~/.config/ctp-reader/bookmarks.json) ----
+    // ---- bookmarks (shared with the reader: ~/.config/mocha-reader/bookmarks.json) ----
     _marksFile() {
-        return GLib.build_filenamev([GLib.get_user_config_dir(), 'ctp-reader', 'bookmarks.json']);
+        return GLib.build_filenamev([GLib.get_user_config_dir(), 'mocha-reader', 'bookmarks.json']);
     }
 
     _loadMarks() {
@@ -599,7 +599,7 @@ export const Klass = class CtpPdfRenderer extends Adw.Bin {
             f.pic.paintable = tex;
             f.state = 2;
         } catch (e) {
-            console.error(`ctp-reader preview: ${e}`);
+            console.error(`mocha-reader preview: ${e}`);
         }
     }
 
@@ -609,7 +609,7 @@ export const Klass = class CtpPdfRenderer extends Adw.Bin {
             // The reader takes over: close the preview.
             this.get_root()?.close();
         } catch (e) {
-            console.error(`ctp-reader preview: ${e}`);
+            console.error(`mocha-reader preview: ${e}`);
         }
     }
 };

@@ -1,4 +1,4 @@
-//! `ctp-reader --emit file.pdf`: streams the reflowed document as JSON lines for the Nautilus
+//! `mocha-reader --emit file.pdf`: streams the reflowed document as JSON lines for the Nautilus
 //! (Sushi) preview plugin, and renders figures on request.
 //!
 //! stdout: {"t":"meta","pages":N,"title":…}
@@ -47,7 +47,7 @@ pub fn run(path: &str) -> i32 {
     }
 
     // Figures: a second document instance on its own thread, so requests are served while text streams.
-    let dir = gtk::glib::user_runtime_dir().join("ctp-reader");
+    let dir = gtk::glib::user_runtime_dir().join("mocha-reader");
     let _ = std::fs::create_dir_all(&dir);
     let figs = {
         let out = out.clone();
@@ -94,7 +94,7 @@ pub fn run(path: &str) -> i32 {
     0
 }
 
-/// `ctp-reader --dump file.pdf [first [last]]`: the reflowed text, for checking the layout.
+/// `mocha-reader --dump file.pdf [first [last]]`: the reflowed text, for checking the layout.
 pub fn dump(path: &str, first: i32, last: i32) -> i32 {
     let doc = match crate::pdf::open(path) {
         Ok(d) => d,
@@ -128,14 +128,14 @@ pub fn dump(path: &str, first: i32, last: i32) -> i32 {
     0
 }
 
-/// `ctp-reader --formulas file.pdf page out.png`: the page's formulas drawn as text (testing).
+/// `mocha-reader --formulas file.pdf page out.png`: the page's formulas drawn as text (testing).
 pub fn formulas(path: &str, n: i32, out: &str) -> i32 {
     let doc = crate::pdf::open(path).unwrap();
     let p = layout::page(&doc.page(n - 1).unwrap());
     let mut fr = crate::pdf::FigRenderer::new(crate::pdf::open(path).unwrap());
     let views: Vec<_> = p.blocks.iter().filter(|b| b.kind == Kind::Fig)
         .filter_map(|b| fr.formula(n, b.top, b.bot, b.x0, b.x1, &b.glyphs))
-        .inspect(|f| if std::env::var_os("CTP_GLYPHS").is_some() { for g in &f.glyphs { eprintln!("{:?} x{:.1} w{:.1} y{:.1} s{:.1} ink{:?} st{:?}", g.c, g.x, g.w, g.y, g.size, g.ink, g.stretch) } })
+        .inspect(|f| if std::env::var_os("MOCHA_GLYPHS").is_some() { for g in &f.glyphs { eprintln!("{:?} x{:.1} w{:.1} y{:.1} s{:.1} ink{:?} st{:?}", g.c, g.x, g.w, g.y, g.size, g.ink, g.stretch) } })
         .map(crate::app::FormulaView::new).collect();
     let s = 1.9;
     let w = views.iter().map(|v| v.w).fold(100.0, f64::max) * s;

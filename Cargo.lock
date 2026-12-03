@@ -75,19 +75,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
-name = "ctp-reader"
-version = "0.2.0"
-dependencies = [
- "async-channel",
- "gtk4",
- "libadwaita",
- "pangocairo",
- "poppler-rs",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -511,6 +498,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "mocha-reader"
+version = "0.2.0"
+dependencies = [
+ "async-channel",
+ "gtk4",
+ "libadwaita",
+ "pangocairo",
+ "poppler-rs",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

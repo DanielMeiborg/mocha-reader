@@ -355,7 +355,7 @@ impl FigRenderer {
             cover((cx0 + r[0]) as f64 - 1.0, (cx0 + r[2]) as f64 + 1.0, (y0 + r[1]) as f64 - 1.0, (y0 + r[3]) as f64 + 1.0);
         }
         let other = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| !covered[y * w + x] && dark(x, y)).count();
-        if std::env::var("CTP_FORMULA").is_ok_and(|v| v == format!("{n}:{top:.0}")) {
+        if std::env::var("MOCHA_FORMULA").is_ok_and(|v| v == format!("{n}:{top:.0}")) {
             let mut img = String::from("P2\n");
             img += &format!("{w} {h}\n255\n");
             for y in 0..h {
@@ -364,12 +364,12 @@ impl FigRenderer {
                 }
                 img += "\n";
             }
-            let _ = std::fs::write("/tmp/claude-1000/s/927761378050/scratchpad/uncov.pgm", img);
+            let _ = std::fs::write(std::env::temp_dir().join("uncov.pgm"), img);
             for g in glyphs.iter() {
                 eprintln!("{:?} x {:.1} w {:.1} y {:.1} top {:.1} bot {:.1} size {:.1}", g.c, g.x, g.w, g.y, g.top, g.bot, g.size);
             }
         }
-        if std::env::var_os("CTP_FORMULA").is_some() {
+        if std::env::var_os("MOCHA_FORMULA").is_some() {
             eprintln!("formula check {n} {top:.0}: other {other} rules {}", rules.len());
         }
         if other > 10 {
