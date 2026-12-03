@@ -590,7 +590,7 @@ impl Win {
             .right_margin(40)
             .build();
         view.add_css_class("ctp");
-        let scroller = gtk::ScrolledWindow::builder().child(&view).hscrollbar_policy(gtk::PolicyType::Never).build();
+        let scroller = gtk::ScrolledWindow::builder().child(&view).hscrollbar_policy(gtk::PolicyType::External).build();
 
         let status = adw::StatusPage::builder()
             .icon_name("x-office-document-symbolic")
