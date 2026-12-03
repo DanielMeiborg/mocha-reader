@@ -10,6 +10,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 pub const APP_ID: &str = "com.danielmeiborg.MochaReader";
+/// Window width from which the sidebar is shown by default (half of a 1920px screen is below it).
+const WIDE: i32 = 1300;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub const FONTS: [(&str, &str); 5] = [
